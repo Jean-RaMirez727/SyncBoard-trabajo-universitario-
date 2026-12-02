@@ -1,0 +1,20 @@
+{
+  "name": "syncboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SyncBoard: lienzo colaborativo en tiempo real (Node.js, ws, RxJS, FCIS)",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test",
+    "demo:conflict": "node scripts/demo-conflict.js",
+    "e2e": "node scripts/e2e-browser.mjs"
+  },
+  "dependencies": {
+    "rxjs": "^7.8.1",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.0.0"
+  }
+}

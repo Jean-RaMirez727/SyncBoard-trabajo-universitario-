@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SyncBoard</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <section id="login" aria-labelledby="login-title">
+    <form id="login-form" autocomplete="off">
+      <h1 id="login-title">SyncBoard</h1>
+      <p class="tagline">Lienzo colaborativo en tiempo real</p>
+      <label>Código de sala
+        <input id="room" name="room" maxlength="8" minlength="4" required placeholder="Ej.: AB12CD" pattern="[A-Za-z0-9]{4,8}">
+      </label>
+      <label>Tu nombre
+        <input id="name" name="name" maxlength="20" required placeholder="Ej.: Ana">
+      </label>
+      <p id="login-error" role="alert" hidden></p>
+      <div class="row">
+        <button type="submit" class="primary">Entrar</button>
+        <button type="button" id="new-room">Nueva sala</button>
+      </div>
+      <p class="hint">Comparte el código (o el enlace) con tu equipo. Usa solo datos ficticios.</p>
+    </form>
+  </section>
+
+  <main id="app" hidden>
+    <header class="topbar">
+      <strong class="brand">SyncBoard</strong>
+      <span class="room">Sala <code id="room-code"></code></span>
+      <button type="button" id="share" title="Copiar enlace de la sala">Copiar enlace</button>
+      <span id="pending" class="pending" hidden></span>
+      <span id="status" class="pill" role="status">Conectando…</span>
+      <button type="button" id="leave">Salir</button>
+    </header>
+
+    <nav class="toolbar" aria-label="Herramientas">
+      <button type="button" data-tool="select" aria-pressed="true" title="Mover (V). Doble clic en una nota para editarla">Mover</button>
+      <button type="button" data-tool="stroke" aria-pressed="false" title="Trazo libre (P)">Trazo</button>
+      <button type="button" data-tool="rect" aria-pressed="false" title="Rectángulo (R)">Rectángulo</button>
+      <button type="button" data-tool="ellipse" aria-pressed="false" title="Elipse (E)">Elipse</button>
+      <button type="button" data-tool="note" aria-pressed="false" title="Nota (N)">Nota</button>
+      <button type="button" data-tool="delete" aria-pressed="false" title="Eliminar (X)">Eliminar</button>
+      <label class="color">Color <input type="color" id="color" value="#e4572e"></label>
+    </nav>
+
+    <div class="stage"><canvas id="board" width="1600" height="900" aria-label="Lienzo compartido"></canvas></div>
+
+    <aside class="side">
+      <h2>Conectados</h2>
+      <ul id="users" class="users"></ul>
+      <h2>Historial</h2>
+      <ol id="history" class="history" aria-live="off"></ol>
+    </aside>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </main>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
