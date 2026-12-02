@@ -4,7 +4,6 @@
 export const C2S = Object.freeze({ JOIN: 'join', OP: 'op', CURSOR: 'cursor' });
 
 export const S2C = Object.freeze({
-  WELCOME: 'welcome',
   SNAPSHOT: 'snapshot',
   APPLIED: 'applied',
   REJECTED: 'rejected',
@@ -31,13 +30,6 @@ export const ERR = Object.freeze({
   INVALID_PAYLOAD: 'invalid_payload',
   ELEMENT_EXISTS: 'element_exists',
   ELEMENT_NOT_FOUND: 'element_not_found',
-  INVALID_MESSAGE: 'invalid_message',
-  NOT_JOINED: 'not_joined',
-  ALREADY_JOINED: 'already_joined',
-  RATE_LIMITED: 'rate_limited',
-  ROOM_FULL: 'room_full',
-  SERVER_BUSY: 'server_busy',
-  JOIN_TIMEOUT: 'join_timeout',
   INTERNAL: 'internal_error',
 });
 
@@ -50,7 +42,6 @@ export const LIMITS = Object.freeze({
   HISTORY_MAX: 500,
   SNAPSHOT_HISTORY: 50,
   USER_NAME_MAX: 20,
-  MESSAGE_MAX_BYTES: 262144,
 });
 
 export const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;

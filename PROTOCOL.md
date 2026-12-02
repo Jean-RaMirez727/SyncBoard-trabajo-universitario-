@@ -1,53 +1,78 @@
-# Protocolo de eventos
+# Protocolo de eventos y guía de integración (Persona A → Persona B)
 
-Fuente de verdad del contrato: `shared/protocol.js`. Cualquier cambio (mensaje nuevo, campo nuevo, código de error nuevo) se acuerda entre ambos integrantes y se refleja allí y en este archivo, con su prueba.
+Fuente de verdad del contrato: `shared/protocol.js`. Cualquier cambio se acuerda entre ambos.
 
-Transporte: WebSocket de texto (JSON) en `/ws`, mismo origen que la interfaz (`ws://` en local, `wss://` detrás del túnel HTTPS).
-
-## Cliente → Servidor
+## Cliente → Servidor (JSON por WebSocket)
 
 | type | Campos | Notas |
 |---|---|---|
-| `join` | `room`, `name` | Obligatorio como primer mensaje (límite de 5 s). Sala: 4 a 8 caracteres alfanuméricos (se normaliza a mayúsculas). Nombre: 1 a 20 caracteres (letras, números, espacio, `_ . -`). |
+| `join` | `room`, `name` | El shell valida con `validateRoomCode` y `validateUserName` (devuelven `ok(valorNormalizado)`). |
 | `op` | `op: { opId, kind, elementId, baseVersion?, payload }` | `opId` único por operación (lo genera el cliente). |
-| `cursor` | `x`, `y` | Se limita en el servidor con `throttleTime` y no se devuelve al emisor. |
+| `cursor` | `x`, `y` | Se limita en el servidor (throttle); el cliente puede enviarlo libremente. |
 
 ### Operaciones (`op.kind`)
-- `create`: `payload: { type, props }`
-  - `stroke`: `x, y, points: [[dx,dy],...], color, width` (puntos relativos a `x,y`, máx. 2000)
+- `create`: `payload: { type, props }`. Tipos: `stroke`, `rect`, `ellipse`, `note`.
+  - `stroke`: `x, y, points: [[dx,dy],...], color, width`
   - `rect` / `ellipse`: `x, y, w, h, color`
-  - `note`: `x, y, text (≤500), color`
+  - `note`: `x, y, text, color`
 - `move`: `payload: { x, y }` (posición absoluta).
-- `update`: `payload: { props: { ...subconjunto de props del tipo } }`.
+- `update`: `payload: { props: { ...subconjunto de props } }`.
 - `delete`: sin payload.
-- Colores `#rrggbb`; coordenadas entre -10000 y 10000.
-- `baseVersion` (opcional): versión del elemento que el cliente conocía al editar. Si no coincide con la del servidor, la operación **se acepta** (gana la última aceptada) y se marca `conflict: true` y `overwrote: { version, by }`. El cliente web envía `baseVersion` solo en el primer movimiento de cada arrastre.
+- `baseVersion`: versión del elemento que el cliente vio al editarlo. Si no coincide con la del servidor,
+  la operación se **acepta** (gana la última aceptada) y se marca `conflict: true`.
 
 ## Servidor → Cliente
 
 | type | Campos | Destinatario |
 |---|---|---|
-| `welcome` | `userId, room, name` | Solo al que entra. `userId` identifica la conexión (cambia en cada reconexión). |
-| `snapshot` | `seq, elements[], history[] (últimos 50), users[]` | Solo al que entra o reconecta. Reemplaza todo el estado local. |
-| `applied` | `seq, opId, kind, elementId, element\|null, by, at, elementVersion, conflict, overwrote, origin` | Toda la sala. **Es también la confirmación (ack)** para el emisor: `origin === userId` y mismo `opId`. `seq` es consecutivo; un hueco obliga a resincronizar. |
-| `rejected` | `to, opId, error: { code, message }` | Solo a la conexión `to`. |
+| `snapshot` | `seq, elements[], history[], users[]` | Solo al que entra o reconecta |
+| `applied` | `seq, opId, kind, elementId, element\|null, by, at, elementVersion, conflict, overwrote, origin` | Toda la sala. `origin` = id de conexión de quien envió (úsenlo como ACK: si `origin` es la propia conexión, se confirma `opId`). |
+| `rejected` | `to, opId, error: { code, message }` | Solo a la conexión `to` |
 | `presence` | `users: [{ id, name, joinedAt }]` | Toda la sala |
-| `cursor` | `userId, x, y` | Toda la sala, menos el dueño |
-| `error` | `error: { code, message }` | Solo al emisor (mensaje mal formado, no unido, etc.) |
+| `cursor` | `userId, x, y` | Toda la sala (excepto, opcionalmente, el emisor) |
 
-### Códigos de error
-`invalid_room_code, invalid_user_name, invalid_message, invalid_operation, invalid_context, unknown_kind, invalid_payload, element_exists, element_not_found, not_joined, already_joined, rate_limited, room_full, server_busy, join_timeout, internal_error`.
+Códigos de error: `invalid_room_code, invalid_user_name, invalid_operation, invalid_context, unknown_kind, invalid_payload, element_exists, element_not_found, internal_error`.
 
-## Límites y comportamiento del servidor
-| Aspecto | Valor |
-|---|---|
-| Tamaño máximo de mensaje | 256 KB (si se excede, el servidor cierra con 1009) |
-| Ritmo por conexión | cubeta de 150 mensajes, 100/s de reposición (`rate_limited`) |
-| Usuarios por sala / salas | 20 / 100 |
-| Tiempo para identificarse (`join`) | 5 s (cierra con código 4001) |
-| Heartbeat ping/pong | 30 s |
-| Sala vacía | conserva su estado 10 min (permite que un único usuario reconecte) y luego se libera |
-| Origen | solo mismo origen (o sin encabezado `Origin`) |
+## Cómo usar el pipeline desde el shell (B)
 
-## Cómo está armado el servidor (referencia)
-`server/shell/server.js` solo parsea, aplica límites y delega: `parseClientMessage` (núcleo) → `registry.push(sala, mensaje)` → pipeline RxJS de la sala → `applyOperation` (núcleo). Los eventos de salida vuelven por `applied$`, `rejected$` y `presence$`, que el `registry` reparte a los sockets de la sala.
+```js
+import { createRoomPipeline } from './server/rx/room-pipeline.js';
+import { validateRoomCode, validateUserName } from './server/core/validation.js';
+
+const rooms = new Map(); // code -> pipeline
+
+function getRoom(code) {
+  if (!rooms.has(code)) {
+    const room = createRoomPipeline({ code });
+    room.applied$.subscribe((e) => broadcast(code, e));       // a todos los sockets de la sala
+    room.rejected$.subscribe((e) => sendTo(e.to, e));         // solo al emisor
+    room.presence$.subscribe((e) => broadcast(code, e));
+    rooms.set(code, room);
+  }
+  return rooms.get(code);
+}
+
+// join: validar, crear/obtener sala, registrar presencia y enviar snapshot
+const roomCode = validateRoomCode(msg.room);   // { ok, value | error }
+const userName = validateUserName(msg.name);
+// si !ok -> enviar { type: 'error', error: result.error } y no registrar
+const room = getRoom(roomCode.value);
+room.push({ type: 'join', user: { id: connId, name: userName.value } });
+send(socket, room.getSnapshot());
+
+// op / cursor
+room.push({ type: 'op', user: { id: connId, name: userName.value }, op: msg.op });
+room.push({ type: 'cursor', userId: connId, x: msg.x, y: msg.y });
+
+// cierre de socket
+room.push({ type: 'leave', userId: connId });
+// si la sala queda sin sockets: room.dispose(); rooms.delete(code)
+```
+
+Reglas para el shell:
+1. Nunca modificar `room.getState()`; es de solo lectura (el núcleo lo reemplaza por uno nuevo).
+2. El shell **no** valida reglas de dominio; solo parsea JSON y delega con `push`.
+3. Envuelvan `JSON.parse` en `try/catch` y respondan `error` ante JSON inválido.
+4. Al reconectar, el cliente vuelve a enviar `join` y recibe `snapshot` con el estado vigente.
+5. `room.getMetrics()` / `room.metrics$` exponen contadores (aceptadas, rechazadas, conflictos).
+6. La confirmación asíncrona con *timeout* (`ack`) es de B: una `Promise` que se resuelve al recibir `applied` con el `opId` propio y se rechaza tras N ms.
