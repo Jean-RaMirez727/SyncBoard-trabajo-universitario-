@@ -1,62 +1,172 @@
 <!doctype html>
 <html lang="es">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SyncBoard</title>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="./css/style.css" />
+  <script src="./js/theme-init.js"></script>
 </head>
 <body>
-  <section id="login" aria-labelledby="login-title">
-    <form id="login-form" autocomplete="off">
-      <h1 id="login-title">SyncBoard</h1>
-      <p class="tagline">Lienzo colaborativo en tiempo real</p>
-      <label>Código de sala
-        <input id="room" name="room" maxlength="8" minlength="4" required placeholder="Ej.: AB12CD" pattern="[A-Za-z0-9]{4,8}">
-      </label>
-      <label>Tu nombre
-        <input id="name" name="name" maxlength="20" required placeholder="Ej.: Ana">
-      </label>
-      <p id="login-error" role="alert" hidden></p>
-      <div class="row">
-        <button type="submit" class="primary">Entrar</button>
-        <button type="button" id="new-room">Nueva sala</button>
-      </div>
-      <p class="hint">Comparte el código (o el enlace) con tu equipo. Usa solo datos ficticios.</p>
-    </form>
-  </section>
+  <div class="page-bg"></div>
 
-  <main id="app" hidden>
+  <!-- LOGIN -->
+  <main id="login" class="auth-shell">
+    <section class="auth-card">
+      <div class="brand-block">
+        <div class="brand-logo">S</div>
+        <div>
+          <h1>SyncBoard</h1>
+          <p>Lienzo colaborativo en tiempo real</p>
+        </div>
+        <div class="brand-spacer"></div>
+        <label class="theme-toggle" title="Cambiar tema claro/oscuro">
+            <span class="theme-icon" aria-hidden="true">☀️</span>
+            <input id="theme-login" class="theme-switch" type="checkbox" role="switch" aria-label="Modo oscuro" />
+            <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+            <span class="theme-icon" aria-hidden="true">🌙</span>
+          </label>
+      </div>
+
+      <form id="login-form" class="auth-form">
+        <label class="field">
+          <span>Código de sala</span>
+          <div class="field-row">
+            <input id="room" name="room" type="text" maxlength="12" placeholder="Ej: TEST01" autocomplete="off" required />
+            <button type="button" id="new-room" class="ghost-btn">Generar</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <span>Tu nombre</span>
+          <input id="name" name="name" type="text" maxlength="20" placeholder="Ej: Alex" autocomplete="off" required />
+        </label>
+
+        <p id="login-error" class="login-error" hidden></p>
+
+        <button type="submit" class="primary-btn">Entrar a la sala</button>
+      </form>
+
+      <div class="auth-footer">
+        <span>Programación Funcional · SyncBoard</span>
+      </div>
+    </section>
+  </main>
+
+  <!-- APP -->
+  <main id="app" class="app-shell" hidden>
     <header class="topbar">
-      <strong class="brand">SyncBoard</strong>
-      <span class="room">Sala <code id="room-code"></code></span>
-      <button type="button" id="share" title="Copiar enlace de la sala">Copiar enlace</button>
-      <span id="pending" class="pending" hidden></span>
-      <span id="status" class="pill" role="status">Conectando…</span>
-      <button type="button" id="leave">Salir</button>
+      <div class="topbar-left">
+        <div class="brand-mini">
+          <div class="brand-logo small">S</div>
+          <div class="brand-text">
+            <strong>SyncBoard</strong>
+            <span>Colaboración en vivo</span>
+          </div>
+        </div>
+
+        <div class="room-meta">
+          <span class="room-label">Sala</span>
+          <span id="room-code" class="room-chip">ROOM01</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <label class="theme-toggle" title="Cambiar tema claro/oscuro">
+            <span class="theme-icon" aria-hidden="true">☀️</span>
+            <input id="theme-app" class="theme-switch" type="checkbox" role="switch" aria-label="Modo oscuro" />
+            <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+            <span class="theme-icon" aria-hidden="true">🌙</span>
+          </label>
+        <span id="status" class="pill warn">Conectando…</span>
+        <button id="leave" class="danger-btn">Salir</button>
+      </div>
     </header>
 
-    <nav class="toolbar" aria-label="Herramientas">
-      <button type="button" data-tool="select" aria-pressed="true" title="Mover (V). Doble clic en una nota para editarla">Mover</button>
-      <button type="button" data-tool="stroke" aria-pressed="false" title="Trazo libre (P)">Trazo</button>
-      <button type="button" data-tool="rect" aria-pressed="false" title="Rectángulo (R)">Rectángulo</button>
-      <button type="button" data-tool="ellipse" aria-pressed="false" title="Elipse (E)">Elipse</button>
-      <button type="button" data-tool="note" aria-pressed="false" title="Nota (N)">Nota</button>
-      <button type="button" data-tool="delete" aria-pressed="false" title="Eliminar (X)">Eliminar</button>
-      <label class="color">Color <input type="color" id="color" value="#e4572e"></label>
-    </nav>
+    <!-- Enlace para invitar -->
+    <section class="share-bar" aria-label="Enlace para invitar">
+      <div class="share-text">
+        <strong>🔗 Invita a otros a esta sala</strong>
+        <span id="share-hint" class="share-hint">Buscando el enlace…</span>
+      </div>
+      <div class="share-row">
+        <input id="share-link" type="text" readonly aria-label="Enlace de la sala" />
+        <button id="share-copy" type="button" class="primary-btn">Copiar</button>
+        <button id="share-start" type="button" class="ghost-btn share-start" hidden>🌐 Permitir compartir</button>
+      </div>
+    </section>
 
-    <div class="stage"><canvas id="board" width="1600" height="900" aria-label="Lienzo compartido"></canvas></div>
+    <section class="workspace">
+      <!-- Toolbar -->
+      <aside class="left-panel">
+        <div class="panel-card tools-card">
+          <div class="panel-title">Herramientas</div>
 
-    <aside class="side">
-      <h2>Conectados</h2>
-      <ul id="users" class="users"></ul>
-      <h2>Historial</h2>
-      <ol id="history" class="history" aria-live="off"></ol>
-    </aside>
-    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+          <div class="tools-grid">
+            <button data-tool="select" aria-pressed="true" class="tool-btn">🖱 Mover</button>
+            <button data-tool="stroke" aria-pressed="false" class="tool-btn">✏️ Trazo</button>
+            <button data-tool="rect" aria-pressed="false" class="tool-btn">▭ Rectángulo</button>
+            <button data-tool="ellipse" aria-pressed="false" class="tool-btn">⬭ Elipse</button>
+            <button data-tool="note" aria-pressed="false" class="tool-btn">🗒 Nota</button>
+            <button data-tool="delete" aria-pressed="false" class="tool-btn danger-lite">🗑 Eliminar</button>
+          </div>
+
+          <label class="color-field">
+            <span>Color</span>
+            <input id="color" type="color" value="#eb5a2a" />
+          </label>
+
+          <div id="pending" class="pending-badge" hidden>0 operación(es) sin confirmar…</div>
+
+          <div class="shortcut-box">
+            <div class="panel-title small">Atajos</div>
+            <ul>
+              <li><kbd>V</kbd> mover</li>
+              <li><kbd>P</kbd> trazo</li>
+              <li><kbd>R</kbd> rectángulo</li>
+              <li><kbd>E</kbd> elipse</li>
+              <li><kbd>N</kbd> nota</li>
+              <li><kbd>X</kbd> eliminar</li>
+            </ul>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Canvas -->
+      <section class="board-area">
+        <div class="board-card">
+          <div class="board-header">
+            <div>
+              <h2>Lienzo compartido</h2>
+              <p>Todo cambio se confirma desde el servidor</p>
+            </div>
+          </div>
+
+          <div class="board-wrap">
+            <canvas id="board" width="1600" height="900"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sidebar -->
+      <aside class="right-panel">
+        <div class="panel-card side-card">
+          <div class="side-section">
+            <div class="panel-title">Conectados</div>
+            <ul id="users" class="users-list"></ul>
+          </div>
+
+          <div class="side-section">
+            <div class="panel-title">Historial</div>
+            <ul id="history" class="history-list"></ul>
+          </div>
+        </div>
+      </aside>
+    </section>
   </main>
-  <script type="module" src="/js/app.js"></script>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="./js/app.js"></script>
 </body>
 </html>
