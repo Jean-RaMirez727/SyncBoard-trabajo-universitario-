@@ -25,6 +25,8 @@ Fuente de verdad del contrato: `shared/protocol.js`. Cualquier cambio se acuerda
 
 | type | Campos | Destinatario |
 |---|---|---|
+| `welcome` | `userId, room, name` | Solo al nuevo socket, antes del snapshot |
+| `error` | `error: { code, message }` | Solo al socket afectado |
 | `snapshot` | `seq, elements[], history[], users[]` | Solo al que entra o reconecta |
 | `applied` | `seq, opId, kind, elementId, element\|null, by, at, elementVersion, conflict, overwrote, origin` | Toda la sala. `origin` = id de conexión de quien envió (úsenlo como ACK: si `origin` es la propia conexión, se confirma `opId`). |
 | `rejected` | `to, opId, error: { code, message }` | Solo a la conexión `to` |
@@ -58,6 +60,7 @@ const userName = validateUserName(msg.name);
 // si !ok -> enviar { type: 'error', error: result.error } y no registrar
 const room = getRoom(roomCode.value);
 room.push({ type: 'join', user: { id: connId, name: userName.value } });
+send(socket, { type: 'welcome', userId: connId, room: roomCode.value, name: userName.value });
 send(socket, room.getSnapshot());
 
 // op / cursor
@@ -66,7 +69,8 @@ room.push({ type: 'cursor', userId: connId, x: msg.x, y: msg.y });
 
 // cierre de socket
 room.push({ type: 'leave', userId: connId });
-// si la sala queda sin sockets: room.dispose(); rooms.delete(code)
+// si queda vacía: iniciar temporizador de 10 minutos; cancelar al entrar otro usuario.
+// al vencer sin usuarios: room.dispose(); rooms.delete(code)
 ```
 
 Reglas para el shell:
