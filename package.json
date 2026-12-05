@@ -6,7 +6,9 @@
   "description": "SyncBoard: lienzo colaborativo en tiempo real (Node.js, ws, RxJS, FCIS)",
   "scripts": {
     "test": "node --test",
-    "demo:conflict": "node scripts/demo-conflict.js"
+    "demo:conflict": "node scripts/demo-conflict.js",
+    "start": "node server/index.js",
+    "share": "node server/index.js --tunnel"
   },
   "dependencies": {
     "rxjs": "^7.8.1",
