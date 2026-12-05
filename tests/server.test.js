@@ -331,6 +331,19 @@ test('origen: se rechaza un handshake de otro origen y se acepta el mismo origen
   await server.stop();
 });
 
+test('origen: con túnel activo se acepta el origen de la URL pública y se sigue rechazando el ajeno', async () => {
+  const publicUrl = 'https://demo-abc.trycloudflare.com';
+  const { server, port } = await startServer({
+    shareInfo: () => ({ publicUrl, lanUrls: [], tunnel: { state: 'on', error: null } }),
+  });
+  // El túnel pudo reescribir el encabezado Host, pero el Origin del navegador es la URL pública.
+  const viaTunnel = await connect(port, { origin: publicUrl });
+  viaTunnel.close();
+  await assert.rejects(connect(port, { origin: 'https://otro-sitio.trycloudflare.com' }), /403/);
+  await assert.rejects(connect(port, { origin: 'https://sitio-malicioso.example' }), /403/);
+  await server.stop();
+});
+
 test('reconexión de red: tras caerse el socket, un nuevo join recupera el estado', async () => {
   const { server, port } = await startServer({ roomIdleMs: 2000 });
   const a = await join(port, 'ROOM1', 'Ana');

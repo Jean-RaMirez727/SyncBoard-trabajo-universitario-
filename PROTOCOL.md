@@ -33,7 +33,7 @@ Fuente de verdad del contrato: `shared/protocol.js`. Cualquier cambio se acuerda
 | `presence` | `users: [{ id, name, joinedAt }]` | Toda la sala |
 | `cursor` | `userId, x, y` | Toda la sala (excepto, opcionalmente, el emisor) |
 
-Códigos de error: `invalid_room_code, invalid_user_name, invalid_operation, invalid_context, unknown_kind, invalid_payload, element_exists, element_not_found, internal_error`.
+Códigos de error: `invalid_room_code, invalid_user_name, invalid_operation, invalid_context, unknown_kind, invalid_payload, element_exists, element_not_found, invalid_message, join_timeout, already_joined, not_joined, rate_limited, room_full, server_busy, internal_error`.
 
 ## Cómo usar el pipeline desde el shell (B)
 

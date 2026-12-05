@@ -27,21 +27,40 @@ export const createRegistry = ({
   };
 
   const createEntry = (code) => {
-    const pipeline = createRoomPipeline({ code, clock, cursorThrottleMs });
+    const onError = (e) => logger(`error en el flujo de la sala ${code}: ${e?.message ?? e}`);
+    const pipeline = createRoomPipeline({ code, clock, cursorThrottleMs, onError });
     const entry = { pipeline, clients: new Map(), subs: new Subscription(), idleTimer: null };
+    // Un cliente con el socket roto no debe afectar a los demás ni tumbar el proceso:
+    // el fallo se registra y la difusión continúa con el resto de la sala.
+    const safeSend = (client, text) => {
+      try {
+        client.sendRaw(text);
+      } catch (e) {
+        logger(`no se pudo enviar a ${client.id} en la sala ${code}: ${e?.message ?? e}`);
+      }
+    };
     const toAll = (event, skipId = null) => {
       const text = JSON.stringify(event); // se serializa una sola vez
-      for (const c of entry.clients.values()) if (c.id !== skipId) c.sendRaw(text);
+      for (const c of entry.clients.values()) if (c.id !== skipId) safeSend(c, text);
     };
     // Sincronización: cada operación aceptada se difunde a toda la sala.
-    entry.subs.add(pipeline.applied$.subscribe(toAll));
+    entry.subs.add(pipeline.applied$.subscribe({ next: toAll, error: onError }));
     // Los rechazos solo le interesan al emisor.
     entry.subs.add(
-      pipeline.rejected$.subscribe((e) => entry.clients.get(e.to)?.sendRaw(JSON.stringify(e))),
+      pipeline.rejected$.subscribe({
+        next: (e) => {
+          const target = entry.clients.get(e.to);
+          if (target) safeSend(target, JSON.stringify(e));
+        },
+        error: onError,
+      }),
     );
     // Presencia; el cursor de un usuario no se le devuelve a sí mismo.
     entry.subs.add(
-      pipeline.presence$.subscribe((e) => toAll(e, e.type === S2C.CURSOR ? e.userId : null)),
+      pipeline.presence$.subscribe({
+        next: (e) => toAll(e, e.type === S2C.CURSOR ? e.userId : null),
+        error: onError,
+      }),
     );
     rooms.set(code, entry);
     logger(`sala ${code} creada`);

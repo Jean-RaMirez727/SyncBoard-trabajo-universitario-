@@ -24,6 +24,17 @@ const safeApply = (state, op, ctx) => {
   }
 };
 
+// Función de orden superior: protege un reductor de scan. Si lanza una excepción inesperada,
+// devuelve el valor de respaldo en lugar de dejar que el error termine el flujo (en RxJS, un error
+// dentro de scan cierra el observable para siempre y la sala dejaría de funcionar).
+export const guard = (reducer, fallback) => (acc, msg) => {
+  try {
+    return reducer(acc, msg);
+  } catch {
+    return fallback(acc, msg);
+  }
+};
+
 // Reductor del estado autoritativo de la sala (scan).
 const stepRoom = (acc, msg) => {
   const result = safeApply(acc.state, msg.op, { user: msg.user, at: msg.at });
@@ -72,6 +83,7 @@ export const createRoomPipeline = ({
   clock = Date.now, // efecto inyectable: reloj
   cursorThrottleMs = 50,
   scheduler = asyncScheduler,
+  onError = () => {}, // se invoca si un flujo interno falla; el shell lo conecta a su logger
 } = {}) => {
   const codeResult = validateRoomCode(code);
   if (!codeResult.ok) throw new RangeError(codeResult.error.message);
@@ -115,7 +127,10 @@ export const createRoomPipeline = ({
     mergeMap((group$) => group$.pipe(throttleTime(cursorThrottleMs, scheduler, { leading: true, trailing: true }))),
   );
   const presenceStep$ = merge(source$.pipe(filter((m) => m.type === 'join' || m.type === 'leave')), cursors$).pipe(
-    scan(stepPresence, { presence: presenceSubject.value, event: null }),
+    scan(
+      guard(stepPresence, ({ presence }) => ({ presence, event: null })), // ante un fallo: se ignora el mensaje
+      { presence: presenceSubject.value, event: null },
+    ),
     share(),
   );
   const presence$ = presenceStep$.pipe(
@@ -125,13 +140,14 @@ export const createRoomPipeline = ({
 
   // Suscripciones internas: mantienen vivo el estado aunque nadie más escuche. Se liberan en dispose().
   const subs = new Subscription();
-  subs.add(outcome$.subscribe(({ state }) => stateSubject.next(state)));
+  // Cada suscripción lleva su manejador de error: un fallo se informa, nunca se lanza al proceso.
+  subs.add(outcome$.subscribe({ next: ({ state }) => stateSubject.next(state), error: onError }));
   subs.add(
     results$
-      .pipe(scan(reduceMetrics, emptyMetrics())) // Consumidor 2: métricas
-      .subscribe((m) => metricsSubject.next(m)),
+      .pipe(scan(guard(reduceMetrics, (m) => m), emptyMetrics())) // Consumidor 2: métricas
+      .subscribe({ next: (m) => metricsSubject.next(m), error: onError }),
   );
-  subs.add(presenceStep$.subscribe(({ presence }) => presenceSubject.next(presence)));
+  subs.add(presenceStep$.subscribe({ next: ({ presence }) => presenceSubject.next(presence), error: onError }));
 
   let disposed = false;
   return {

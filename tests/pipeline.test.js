@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRoomPipeline } from '../server/rx/room-pipeline.js';
+import { createRoomPipeline, guard } from '../server/rx/room-pipeline.js';
 
 const ana = { id: 'c1', name: 'Ana' };
 const luis = { id: 'c2', name: 'Luis' };
@@ -122,4 +122,22 @@ test('dispose: completa los flujos, ignora nuevos mensajes y es idempotente', ()
   assert.equal(completed, 2);
   assert.equal(room.isDisposed(), true);
   assert.equal(room.push(rect('tarde')), false);
+});
+
+test('guard: devuelve el resultado del reductor, y el valor de respaldo si lanza', () => {
+  const sum = guard((acc, n) => acc + n, (acc) => acc);
+  assert.equal(sum(1, 2), 3);
+  const broken = guard(() => { throw new Error('fallo'); }, (acc) => `respaldo:${acc}`);
+  assert.equal(broken('x', 1), 'respaldo:x');
+});
+
+test('un mensaje envenenado no mata el flujo de presencia: la sala sigue funcionando', () => {
+  const room = createRoomPipeline({ code: 'ROOM1', clock });
+  const { out } = collect(room.presence$);
+  room.push({ type: 'join', user: null }); // lanza dentro del reductor (user.id sobre null)
+  room.push({ type: 'join', user: ana });  // sin la protección, el flujo ya estaba cerrado
+  assert.deepEqual(room.getSnapshot().users.map((u) => u.name), ['Ana']);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].users[0].name, 'Ana');
+  room.dispose();
 });

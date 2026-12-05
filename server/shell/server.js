@@ -34,11 +34,15 @@ const SECURITY_HEADERS = {
 const errorEvent = (code, message) => ({ type: S2C.ERROR, error: { code, message } });
 
 // Solo se aceptan handshakes del mismo origen (o sin encabezado Origin, p. ej. clientes no web).
-const isSameOrigin = (req) => {
+// "Mismo origen" = el host de Origin coincide con el encabezado Host de la petición o, como seguro
+// ante un túnel que reescriba Host, con el host de NUESTRA URL pública (publicHost). Un sitio ajeno
+// no puede falsificar el encabezado Origin desde un navegador, así que la protección se mantiene.
+const isSameOrigin = (req, publicHost = null) => {
   const origin = req.headers.origin;
   if (!origin) return true;
   try {
-    return new URL(origin).host === req.headers.host;
+    const originHost = new URL(origin).host;
+    return originHost === req.headers.host || (publicHost !== null && originHost === publicHost);
   } catch {
     return false;
   }
@@ -113,9 +117,19 @@ export const createSyncServer = ({
   // ---------- WebSocket ----------
   const wss = new WebSocketServer({ noServer: true, maxPayload: maxPayloadBytes });
 
+  // Host de la URL pública vigente (túnel), si existe.
+  const publicHost = () => {
+    try {
+      const url = shareInfo().publicUrl;
+      return url ? new URL(url).host : null;
+    } catch {
+      return null;
+    }
+  };
+
   server.on('upgrade', (req, socket, head) => {
     const { pathname } = new URL(req.url, 'http://localhost');
-    if (pathname !== '/ws' || !isSameOrigin(req)) {
+    if (pathname !== '/ws' || !isSameOrigin(req, publicHost())) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;

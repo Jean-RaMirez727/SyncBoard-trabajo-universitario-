@@ -4,20 +4,33 @@ Programación Funcional · Unidad 4 · Reto integrador.
 
 SyncBoard es un lienzo compartido: varias personas entran a una sala con un código, dibujan, mueven y borran elementos, y todos ven los cambios al instante, sin recargar la página. Está construido con Node.js, WebSocket (`ws`) y RxJS, siguiendo la arquitectura **núcleo funcional, shell imperativo** (FCIS: *Functional Core, Imperative Shell*).
 
+## Integrantes
+
+| Integrante                     | Usuario de GitHub   | Bloque | Responsabilidad                                                             
+|                                |                     |        |                                                                             
+| **JEAN PIERRE RAMIREZ TOMALA** | **Jean-RaMirez727** | A      | Núcleo funcional (`server/core`), flujo reactivo (`server/rx`) y pruebas del núcleo
+| **ALEX ARIEL GUALE MUÑOZ**     | **alexguale0508**   | B      | Servidor y conexiones (`server/shell`), cliente (`client`), túnel y pruebas remotas
+
+## Video demostrativo
+
+**[COMPLETAR: enlace accesible al video de 3 a 5 minutos]** (colaboración remota, reconexión y decisiones técnicas; participan todos los integrantes).
+
 ## Contenido
 
 1. [Inicio rápido](#inicio-rápido)
 2. [Qué puede hacer](#qué-puede-hacer)
 3. [Arquitectura](#arquitectura)
-4. [Estructura del proyecto](#estructura-del-proyecto)
-5. [Colaboración y conflictos](#colaboración-y-conflictos)
-6. [Flujo reactivo (RxJS)](#flujo-reactivo-rxjs)
-7. [Protocolo y límites](#protocolo-y-límites)
-8. [Pruebas](#pruebas)
-9. [Pruebas remotas](#pruebas-remotas)
-10. [Seguridad](#seguridad)
-11. [Limitaciones conocidas](#limitaciones-conocidas)
-12. [Entrega pendiente de verificar](#entrega-pendiente-de-verificar)
+4. [Qué es asíncrono y qué es síncrono](#qué-es-asíncrono-y-qué-es-síncrono)
+5. [Estructura del proyecto](#estructura-del-proyecto)
+6. [Colaboración y conflictos](#colaboración-y-conflictos)
+7. [Flujo reactivo (RxJS)](#flujo-reactivo-rxjs)
+8. [Manejo de errores](#manejo-de-errores)
+9. [Protocolo de eventos y límites](#protocolo-de-eventos-y-límites)
+10. [Pruebas automatizadas](#pruebas-automatizadas)
+11. [Pruebas remotas](#pruebas-remotas)
+12. [Seguridad](#seguridad)
+13. [Limitaciones conocidas](#limitaciones-conocidas)
+14. [Declaración del uso de IA](#declaración-del-uso-de-ia)
 
 ## Inicio rápido
 
@@ -25,7 +38,7 @@ Requiere **Node.js 20 o superior** y npm.
 
 ```sh
 npm install
-npm test        # 95 pruebas automatizadas
+npm test        # 100 pruebas automatizadas
 npm start       # http://localhost:3000
 ```
 
@@ -89,7 +102,29 @@ Un **núcleo funcional** es el conjunto de reglas escritas como funciones puras:
 - **Estado inmutable:** ninguna operación modifica el estado anterior; devuelve uno nuevo.
 - **Errores explícitos:** el núcleo devuelve `Result` (`ok` o `err` con un código), sin lanzar excepciones para los casos esperados.
 - **El tiempo entra como argumento:** el núcleo no consulta el reloj; el shell le pasa la hora. Así las pruebas son deterministas.
-- **Sin polling:** el lienzo se sincroniza por eventos, nunca preguntando al servidor cada cierto tiempo.
+- **Sin polling:** el lienzo se sincroniza por eventos, nunca preguntando al servidor cada cierto tiempo. La única consulta periódica del cliente es la de la URL del túnel (`/share-info`, cada 1 a 3 s mientras el enlace de invitación aún no existe); no transporta operaciones del lienzo.
+
+## Qué es asíncrono y qué es síncrono
+
+**Asíncrono** es lo que espera algo externo (red, disco, un temporizador) sin bloquear el resto: el *event loop* de Node atiende a otros clientes mientras tanto. **Síncrono** es una transformación que se calcula completa de inmediato, sin esperar nada. En SyncBoard, todo lo asíncrono vive en la periferia y todo lo síncrono en el núcleo.
+
+| Operación | Tipo | Dónde |
+|---|---|---|
+| Aceptar conexiones WebSocket y enviar/recibir mensajes | Asíncrona (red) | `server/shell/server.js` |
+| Servir los archivos del cliente | Asíncrona (disco, `fs/promises`) | `server/shell/server.js` |
+| Esperar que un socket se identifique (`join`) con límite de 5 s | Asíncrona con tiempo límite | `server/shell/server.js` |
+| Comprobar que el cliente sigue vivo (*heartbeat*, 30 s) | Asíncrona (temporizador) | `server/shell/server.js` |
+| Liberar una sala vacía tras 10 min | Asíncrona (temporizador) | `server/shell/registry.js` |
+| Limitar cursores a un evento cada 50 ms por usuario | Asíncrona (planificador de RxJS) | `server/rx/room-pipeline.js` |
+| Confirmar cada operación (`applied` o `rejected`) en un máximo de 5 s | Asíncrona: `Promise` con *timeout* | `client/js/ack.js` |
+| Reconexión con espera creciente | Asíncrona (temporizadores) | `client/js/net.js` |
+| Validar mensajes, salas, nombres y propiedades | **Síncrona y pura** | `server/core/messages.js`, `validation.js` |
+| Aplicar una operación: versionar, registrar historial, detectar conflicto | **Síncrona y pura** | `server/core/operations.js` |
+| Presencia y cursores | **Síncrona y pura** | `server/core/presence.js` |
+| Limitador de tasa (el reloj entra como argumento) | **Síncrona y pura** | `server/core/rate-limit.js` |
+| Acumular estado, presencia y métricas dentro de `scan` | **Síncrona y pura** | `server/rx/room-pipeline.js` |
+
+Por eso el servidor puede atender a muchos clientes con un solo hilo: lo que tarda (la red) es asíncrono y no bloquea, y lo que decide (el dominio) es instantáneo.
 
 ## Estructura del proyecto
 
@@ -114,9 +149,9 @@ client/
   js/  app.js (interfaz) · net.js (WebSocket y reconexión) · ack.js (confirmación con límite de tiempo)
        state.js (estado confirmado) · geometry.js (dibujo y detección) · render.js · share.js · theme-init.js
 shared/protocol.js   contrato de mensajes (ver PROTOCOL.md)
-scripts/             demo-conflict.js · e2e-browser.mjs
-tests/               6 archivos de pruebas automatizadas
-docs/                pruebas-remotas.md · evidencias/
+scripts/demo-conflict.js   demostración por consola de la política de conflictos
+tests/                     7 archivos de pruebas automatizadas
+docs/pruebas-remotas.md    registro de la prueba colaborativa remota
 ```
 
 ## Colaboración y conflictos
@@ -162,9 +197,45 @@ Operadores usados:
 - `takeUntil` y `Subscription` cierran todas las suscripciones al destruir la sala, para no dejar memoria retenida.
 - Un error inesperado en el núcleo se convierte en un error explícito (`internal_error`) y no rompe el flujo de la sala.
 
-## Protocolo y límites
+## Manejo de errores
 
-Los mensajes entre cliente y servidor están definidos en `shared/protocol.js` y documentados en [PROTOCOL.md](PROTOCOL.md).
+Los errores se tratan en cada capa, de adentro hacia afuera, y ninguno debe terminar el proceso ni cerrar una sala:
+
+1. **Núcleo:** los casos esperados (operación inválida, elemento inexistente) devuelven un `Result` con un código de error; no lanzan excepciones.
+2. **Pipeline:** `safeApply` convierte una excepción inesperada al aplicar una operación en el error explícito `internal_error`. `guard(reductor, respaldo)` es una función de orden superior que protege los `scan` de presencia y métricas: si el reductor lanza, el mensaje se ignora y el flujo sigue. Esto importa porque en RxJS un error dentro de `scan` cierra el observable para siempre y la sala dejaría de sincronizar presencia. Todas las suscripciones internas tienen manejador de error (`onError`).
+3. **Shell:** `safeSend` envía a cada cliente dentro de un `try/catch`. Un socket roto se registra y se omite; los demás clientes de la sala siguen recibiendo los eventos. Cada suscripción del registro tiene su manejador `error`.
+4. **Conexión:** mensajes mal formados, demasiado grandes o demasiado frecuentes reciben un error explícito (`invalid_message`, cierre `1009`, `rate_limited`); un socket que no se identifica a tiempo se cierra (`join_timeout`).
+5. **Cliente:** si la confirmación no llega en 5 s se avisa «El servidor no confirmó la operación a tiempo» y se muestra el contador de operaciones sin confirmar; si cae la conexión, se reintenta solo.
+
+Estas protecciones tienen pruebas que fallan sin ellas (`tests/pipeline.test.js` y `tests/registry.test.js`).
+
+## Protocolo de eventos y límites
+
+Los mensajes viajan como JSON por WebSocket. El contrato está en `shared/protocol.js` y el detalle de campos, en [PROTOCOL.md](PROTOCOL.md).
+
+**Cliente → servidor**
+
+| `type` | Campos principales | Para qué |
+|---|---|---|
+| `join` | `room`, `name` | Entrar a una sala (y reingresar tras una reconexión) |
+| `op` | `op: { opId, kind, elementId, baseVersion?, payload }` | Crear, mover, actualizar o eliminar un elemento (`kind`: `create`, `move`, `update`, `delete`) |
+| `cursor` | `x`, `y` | Informar la posición del cursor |
+
+**Servidor → cliente**
+
+| `type` | Destinatario | Contenido |
+|---|---|---|
+| `welcome` | el socket que entra | `userId`, `room`, `name` |
+| `snapshot` | el que entra o reconecta | `seq`, `elements`, `history`, `users`: el estado vigente de la sala |
+| `applied` | toda la sala | operación aceptada con `seq`, `elementVersion`, `by`, `at`, `conflict`, `origin` (sirve de confirmación para quien la envió) |
+| `rejected` | solo quien envió | `opId` y `error` con código y mensaje |
+| `presence` | toda la sala | lista de usuarios conectados |
+| `cursor` | toda la sala (menos el emisor) | `userId`, `x`, `y` |
+| `error` | el socket afectado | `error: { code, message }` |
+
+Códigos de error: `invalid_room_code`, `invalid_user_name`, `invalid_operation`, `invalid_context`, `unknown_kind`, `invalid_payload`, `element_exists`, `element_not_found`, `invalid_message`, `join_timeout`, `already_joined`, `not_joined`, `rate_limited`, `room_full`, `server_busy`, `internal_error`.
+
+**Límites**
 
 | Límite | Valor |
 |---|---|
@@ -180,33 +251,25 @@ Los mensajes entre cliente y servidor están definidos en `shared/protocol.js` y
 
 Cada violación devuelve un error con un código explícito (`invalid_room_code`, `rate_limited`, `room_full`, etc.), nunca un cierre silencioso.
 
-## Pruebas
+## Pruebas automatizadas
 
 ```sh
 npm test
 ```
 
-El resultado verificado es **95 pruebas, 95 correctas, 0 fallidas**:
+Resultado verificado: **100 pruebas, 100 correctas, 0 fallidas.**
 
 | Archivo | Pruebas | Qué verifica |
 |---|---|---|
 | `tests/core.test.js` | 25 | operaciones, versiones, historial, conflictos, validación y presencia |
 | `tests/messages.test.js` | 14 | validación de mensajes entrantes y limitador de tasa |
-| `tests/pipeline.test.js` | 9 | flujo reactivo, throttle de cursores y liberación de suscripciones |
-| `tests/server.test.js` | 22 | salas aisladas, snapshot, confirmaciones, estáticos, `/healthz` |
+| `tests/pipeline.test.js` | 11 | flujo reactivo, throttle de cursores, `guard`, mensaje envenenado y liberación de suscripciones |
+| `tests/registry.test.js` | 2 | un socket roto no afecta a los demás ni escapa al proceso |
+| `tests/server.test.js` | 23 | salas aisladas, snapshot, confirmaciones, estáticos, origen (también con URL de túnel) y `/healthz` |
 | `tests/client.test.js` | 15 | confirmación con tiempo límite, estado, geometría y reconexión |
 | `tests/share.test.js` | 10 | enlaces de sala y URLs para compartir |
 
-Las 48 primeras no necesitan red ni pantalla; son la prueba de que el núcleo es puro.
-
-**Prueba en navegadores reales (opcional).** `scripts/e2e-browser.mjs` abre dos navegadores aislados contra un servidor local y guarda capturas en `docs/evidencias/`. Necesita Chrome o Chromium y la dependencia `puppeteer-core`, que **no** está instalada por defecto:
-
-```sh
-npm install --save-dev puppeteer-core
-CHROME_PATH=/ruta/al/navegador node scripts/e2e-browser.mjs
-```
-
-Esta prueba corre en **una sola máquina**, así que sus capturas no sustituyen las pruebas remotas de la sección siguiente.
+Las pruebas de `core`, `messages`, `pipeline` y `registry` (52) no necesitan red ni pantalla: son la prueba de que el núcleo y el flujo reactivo son puros y se pueden verificar sin servidor.
 
 ## Pruebas remotas
 
@@ -224,11 +287,13 @@ cloudflared tunnel --url http://localhost:3000
 
 Comparte la URL temporal con los integrantes y prueba desde **dispositivos y redes distintos**. Usa datos ficticios y cierra el túnel al terminar. Registra los resultados reales y las capturas en [docs/pruebas-remotas.md](docs/pruebas-remotas.md). No publiques el enlace de un túnel activo ni códigos privados.
 
-> Las capturas que ya existen en `docs/evidencias/` salen del script de pruebas en navegadores reales (una sola máquina). No deben presentarse como evidencia de pruebas remotas.
+### Resultados de la prueba remota
+
+**[COMPLETAR tras la prueba]** Fecha, dispositivos y redes usados, y el resultado real de cada escenario (sala compartida, edición simultánea, aislamiento entre salas, conflicto, desconexión y reconexión, historial). El detalle y las capturas están en [docs/pruebas-remotas.md](docs/pruebas-remotas.md). Pegar aquí un resumen de una o dos líneas por escenario.
 
 ## Seguridad
 
-- **Mismo origen:** el servidor solo acepta conexiones WebSocket del mismo origen que la página.
+- **Mismo origen:** el servidor solo acepta conexiones WebSocket cuyo origen coincide con el de la página; con un túnel activo acepta también el origen de su URL pública. Un sitio ajeno es rechazado con 403.
 - **Archivos estáticos:** se sirven solo desde `client/`; los intentos de salir de esa carpeta (`..`, rutas codificadas) se rechazan.
 - **Cabeceras:** `X-Content-Type-Options: nosniff` y una política de seguridad de contenido (CSP).
 - **Entrada validada:** cada mensaje se valida antes de tocar el estado; los mensajes mal formados reciben un error explícito.
@@ -242,10 +307,16 @@ Comparte la URL temporal con los integrantes y prueba desde **dispositivos y red
 - El túnel de Cloudflare es temporal; el enlace cambia cada vez que se abre.
 - Es un servidor de un solo proceso: no está pensado para repartir salas entre varias máquinas.
 
-## Entrega pendiente de verificar
+## Declaración del uso de IA
 
-- [ ] **Integrantes:** completar los nombres reales del equipo y qué bloque desarrolló cada uno.
-- [x] **Pruebas automatizadas:** `npm test` → 95 correctas, 0 fallidas (verificado). Repetir el comando antes de entregar y actualizar la cifra si cambia.
-- [ ] **Pruebas remotas:** realizarlas con dispositivos y redes distintos y completar `docs/pruebas-remotas.md`.
-- [ ] **Video de 3 a 5 minutos:** añadir un enlace accesible para el docente.
-- [ ] **Uso de IA:** declarar con exactitud qué herramientas se usaron, para qué y qué validó el equipo. Versión anterior de esta sección: «se utilizó ChatGPT para revisar el contrato y proponer correcciones; el equipo debe ejecutar las pruebas, revisar los cambios y documentar su validación efectiva antes de entregar». Reemplazar por la declaración real y completa.
+| Herramienta        | Para qué se usó 
+|                    |                 
+| ChatGPT            | Desarrollo del Bloque B (Periferia imperativa — server/shell y client): Asistencia en la implementación del servidor Node.js (HTTP estático y WebSockets con ws por salas aisladas), gestión del ciclo de vida de conexiones (snapshots de estado al ingresar/reconectar) y confirmaciones de operaciones mediante promesas con timeout. También se utilizó como apoyo para la interfaz del cliente (herramientas de dibujo en lienzo, manejo de presencia, cursores remotos, historial y lógica de reconexión automática).|
+| Claude (Anthropic) | Desarrollo del Bloque A (Núcleo funcional y flujo reactivo — server/core, server/rx y tests): Apoyo en el diseño de funciones puras e inmutables para la gestión del estado del lienzo (versionado, historial y política de resolución de conflictos Last-Write-Wins), validación de esquemas de mensajes, construcción del pipeline reactivo en RxJS (filter, map, scan, throttleTime y limpieza de suscripciones) y redacción/depuración de la suite de 34 pruebas automatizadas.
+
+**Cómo se verificó lo aportado por la IA**
+
+- Se ejecutó `npm test` tras cada cambio (100 pruebas correctas). Las pruebas añadidas para las correcciones de errores se comprobaron también contra el código anterior, donde fallan.
+- Se contrastó cada afirmación de este README con el código fuente.
+- Se ejecutó `npm run demo:conflict` para ver la política de conflictos en funcionamiento.
+- **[COMPLETAR: lo que realmente hizo el equipo para validar, por ejemplo la prueba remota, revisión cruzada del código del otro bloque y qué se modificó o descartó]**
