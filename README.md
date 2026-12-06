@@ -6,14 +6,14 @@ SyncBoard es un lienzo compartido: varias personas entran a una sala con un cód
 
 ## Integrantes
 
-| Integrante                     | Usuario de GitHub   | Bloque | Responsabilidad                                                             
-|                                |                     |        |                                                                             
-| **JEAN PIERRE RAMIREZ TOMALA** | **Jean-RaMirez727** | A      | Núcleo funcional (`server/core`), flujo reactivo (`server/rx`) y pruebas del núcleo
-| **ALEX ARIEL GUALE MUÑOZ**     | **alexguale0508**   | B      | Servidor y conexiones (`server/shell`), cliente (`client`), túnel y pruebas remotas
+| Integrante | Usuario de GitHub | Bloque | Responsabilidad |
+|---|---|---|---|
+| **JEAN PIERRE RAMIREZ TOMALA** | [Jean-RaMirez727](https://github.com/Jean-RaMirez727) | A | Núcleo funcional (`server/core`), flujo reactivo (`server/rx`) y pruebas del núcleo |
+| **ALEX ARIEL GUALE MUÑOZ** | [alexguale0508](https://github.com/alexguale0508) | B | Servidor y conexiones (`server/shell`), cliente (`client`), túnel y pruebas remotas |
 
 ## Video demostrativo
 
-**[COMPLETAR: enlace accesible al video de 3 a 5 minutos]** (colaboración remota, reconexión y decisiones técnicas; participan todos los integrantes).
+[https://youtu.be/xw7cTgfobRg](https://youtu.be/xw7cTgfobRg) (colaboración remota, reconexión y decisiones técnicas; participan todos los integrantes).
 
 ## Contenido
 
@@ -289,7 +289,13 @@ Comparte la URL temporal con los integrantes y prueba desde **dispositivos y red
 
 ### Resultados de la prueba remota
 
-**[COMPLETAR tras la prueba]** Fecha, dispositivos y redes usados, y el resultado real de cada escenario (sala compartida, edición simultánea, aislamiento entre salas, conflicto, desconexión y reconexión, historial). El detalle y las capturas están en [docs/pruebas-remotas.md](docs/pruebas-remotas.md). Pegar aquí un resumen de una o dos líneas por escenario.
+- **Fecha y entorno:** Diciembre de 2026. Prueba realizada entre una computadora y un dispositivo móvil, en redes distintas y conectados mediante un túnel público de **Cloudflare** (`npm run share`).
+- **Sala compartida y edición simultánea:** Ambos integrantes ingresaron con el mismo código de sala; tras corregir la sincronización de eventos, los trazos y figuras se reflejaron en tiempo real en ambas pantallas.
+- **Manejo de conflictos:** Al mover un mismo elemento de forma simultánea desde ambos equipos, el servidor aplicó la política *Last-Write-Wins*, resolvió la concurrencia sin bloquear el lienzo y notificó el aviso ⚠ correspondiente.
+- **Aislamiento entre salas:** Las operaciones realizadas en salas con distinto código permanecieron completamente separadas sin interferencia entre sesiones.
+- **Desconexión, reconexión e historial:** Al simular pérdida de conexión, el cliente reingresó automáticamente y recibió el *snapshot* actualizado de la sala conservando el historial de operaciones y autores.
+
+El registro detallado y las capturas se encuentran en [docs/pruebas-remotas.md](docs/pruebas-remotas.md).
 
 ## Seguridad
 
@@ -309,14 +315,22 @@ Comparte la URL temporal con los integrantes y prueba desde **dispositivos y red
 
 ## Declaración del uso de IA
 
-| Herramienta        | Para qué se usó 
-|                    |                 
-| ChatGPT            | Desarrollo del Bloque B (Periferia imperativa — server/shell y client): Asistencia en la implementación del servidor Node.js (HTTP estático y WebSockets con ws por salas aisladas), gestión del ciclo de vida de conexiones (snapshots de estado al ingresar/reconectar) y confirmaciones de operaciones mediante promesas con timeout. También se utilizó como apoyo para la interfaz del cliente (herramientas de dibujo en lienzo, manejo de presencia, cursores remotos, historial y lógica de reconexión automática).|
-| Claude (Anthropic) | Desarrollo del Bloque A (Núcleo funcional y flujo reactivo — server/core, server/rx y tests): Apoyo en el diseño de funciones puras e inmutables para la gestión del estado del lienzo (versionado, historial y política de resolución de conflictos Last-Write-Wins), validación de esquemas de mensajes, construcción del pipeline reactivo en RxJS (filter, map, scan, throttleTime y limpieza de suscripciones) y redacción/depuración de la suite de 34 pruebas automatizadas.
+| Herramienta | Para qué se usó |
+|---|---|
+| ChatGPT | Desarrollo del Bloque B (periferia imperativa: `server/shell` y `client`). Asistencia en la implementación del servidor Node.js (HTTP estático y WebSockets con `ws`, salas aisladas), la gestión del ciclo de vida de las conexiones (*snapshots* de estado al ingresar o reconectar) y las confirmaciones de operaciones mediante promesas con *timeout*. También apoyó la interfaz del cliente: herramientas de dibujo en el lienzo, presencia, cursores remotos, historial y lógica de reconexión automática. |
+| Claude (Anthropic) | Desarrollo del Bloque A (núcleo funcional y flujo reactivo: `server/core`, `server/rx` y `tests`). Apoyo en el diseño de funciones puras e inmutables para el estado del lienzo (versionado, historial y política de conflictos *Last-Write-Wins*), la validación de mensajes, el pipeline RxJS (`filter`, `map`, `scan`, `throttleTime` y limpieza de suscripciones) y la suite de 100 pruebas. También apoyó la revisión del manejo de errores (`guard` y `safeSend`) y la redacción de este README. |
 
 **Cómo se verificó lo aportado por la IA**
 
 - Se ejecutó `npm test` tras cada cambio (100 pruebas correctas). Las pruebas añadidas para las correcciones de errores se comprobaron también contra el código anterior, donde fallan.
 - Se contrastó cada afirmación de este README con el código fuente.
 - Se ejecutó `npm run demo:conflict` para ver la política de conflictos en funcionamiento.
-- **[COMPLETAR: lo que realmente hizo el equipo para validar, por ejemplo la prueba remota, revisión cruzada del código del otro bloque y qué se modificó o descartó]**
+
+### Validación e Integración (Bloques A y B)
+
+Para asegurar la correcta comunicación entre ambos módulos del sistema, el equipo ejecutó una sesión de pruebas remotas en vivo (registrada en video) utilizando un túnel de **Cloudflare** para exponer el entorno local y permitir la conexión simultánea entre los responsables de cada bloque.
+
+**Hallazgos y mejoras aplicadas tras la revisión cruzada de código:**
+- **Sincronización en tiempo real:** Se solucionó el error que impedía que los trazos realizados por un usuario se reflejaran en la pantalla del otro dentro de la misma sala/enlace.
+- **Manejo de concurrencia:** Se resolvió el conflicto generado cuando ambos participantes intentaban desplazar un mismo elemento del lienzo de forma simultánea.
+- **Consistencia de interfaz:** Se depuraron errores visuales en el renderizado del lienzo y se unificaron criterios de diseño entre el Bloque A y el Bloque B.
